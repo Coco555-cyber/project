@@ -12,12 +12,14 @@ from django.http import (HttpResponse, HttpResponseForbidden,
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login
-from app.models import InstructorProfile, StudentProfile, Course, Lecture, QRCodeUpload, getUploadsForCourse
+from app.models import InstructorProfile, StudentProfile, Course, Lecture, QRCodeUpload, getUploadsForCourse, decodeQR
 from datetime import datetime
 import zoneinfo
 import json
 import io
 import uuid
+import secrets
+import string
 
 # from .models import (InstructorProfile, StudentProfile, Course, Enrollment,
 #                      Lecture, QRCodeUpload, is_instructor, is_student,
@@ -103,7 +105,7 @@ def new_course_view(request):
 def createCourse(request):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
-    
+
     if not request.user.is_authenticated or not hasattr(request.user, 'instructorprofile'):
         return HttpResponse('Unauthorized', status=401)
 
@@ -189,7 +191,13 @@ def createLecture(request):
     if not course:
         return HttpResponseBadRequest('Course not found.')
     
-    qr_id = str(uuid.uuid4())
+    qrdata = request.POST.get('qrdata')
+    if qrdata is not None and qrdata.strip() != '':
+        qr_id = qrdata
+    else:
+        alphabet = string.ascii_letters + string.digits
+        qr_id = ''.join(secrets.choice(alphabet) for _ in range(16))
+    
     lecture_date = datetime.now(CDT).date()
     
     Lecture.objects.create(
@@ -221,13 +229,28 @@ def createQRCodeUpload(request):
         return HttpResponseBadRequest('Missing imageUpload file.')
     
     student_profile = StudentProfile.objects.get(user=request.user)
+    decoded_text = decodeQR(image_file)
     
+    if hasattr(image_file, 'seek'):
+        try:
+            image_file.seek(0)
+        except Exception:
+            pass
+    
+    matching_lecture = None
+    if decoded_text is not None:
+        matching_lecture = Lecture.objects.filter(qr_identifier=decoded_text).first()
+
     QRCodeUpload.objects.create(
         student=student_profile,
-        qr_code=image_file
+        lecture=matching_lecture,
+        qr_code=image_file,
     )
     
-    return HttpResponse('QR Code uploaded successfully.', status=200)
+    if matching_lecture is None:
+        return JsonResponse({'error': 'Invalid QR code'}, status=400)
+    
+    return JsonResponse({'status': 'ok'}, status=200)
 
 
 def dumpUploads(request):

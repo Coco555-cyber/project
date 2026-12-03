@@ -25,6 +25,8 @@ import string
 import random
 from datetime import datetime, time
 import zoneinfo
+from PIL import Image
+from pyzbar.pyzbar import decode
 
 logger = logging.getLogger(__name__) # set up tracking, auditing, and debugging
                                                                # allows using logger.warning(), logger.error(), 
@@ -153,7 +155,6 @@ def get_user_role(user):
     return None
 
 
-
 def getUploadsForCourse(course):
     """
     Return a list of valid QRCodeUpload objects for the given course number.
@@ -208,3 +209,28 @@ def getUploadsForCourse(course):
             valid_uploads.append(upload)
     
     return valid_uploads
+
+
+def decodeQR(image):
+    """
+    Decode a QR code from an image.
+    """
+    if image is None:
+        return None
+
+    try:
+        if hasattr(image, 'seek'):
+            try:
+                image.seek(0)
+            except Exception:
+                pass
+        
+        with Image.open(image) as img:
+            results = decode(img)
+
+        for item in results:
+            if getattr(item, 'data', None) is not None:
+                return item.data.decode('utf-8')
+        return None
+    except Exception:
+        return None
